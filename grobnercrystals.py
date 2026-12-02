@@ -26,6 +26,7 @@ from sage.combinat.tableau import SemistandardTableaux,SemistandardTableau,Table
 from sage.rings.integer_ring import ZZ # type: ignore
 from sage.combinat.combination import Combinations # type: ignore
 from sage.combinat.partition import Partition # type: ignore
+from sage.combinat.alternating_sign_matrix import AlternatingSignMatrices # type: ignore
 
 # requires macaulay2 gfanInterface package
 m2.macaulay2("needsPackage \"gfanInterface\"") # type: ignore
@@ -33,6 +34,92 @@ m2.macaulay2("needsPackage \"gfanInterface\"") # type: ignore
 '''
 PERMUTATIONS
 '''
+class ASM():
+    """A class for alternating sign matrices.
+
+    :raises MemoryError: _description_
+    :return: _description_
+    :rtype: _type_
+    :yield: _description_
+    :rtype: _type_
+    """
+
+    def __init__(self,A):
+        # A is a numpy matrix
+        self.A = A
+        self.dim = A.shape
+        self.ones = [(i,j) for i in range(self.dim[0]) for j in range(self.dim[1]) if A[i,j]==1]
+        self.minusones = [(i,j) for i in range(self.dim[0]) for j in range(self.dim[1]) if A[i,j]==-1]
+        self.diagram = self.rothe()
+        self.max_dim = (max([i for (i,j) in self.diagram])+1,max([j for (i,j) in self.diagram])+1)
+        self.ess = self.ess_set()
+        self.rank_mat = AlternatingSignMatrices(max(self.dim))(A.tolist()).corner_sum_matrix()[1:,1:].numpy()
+        self.eff = self.eff_reg()
+        #self.perm = Perm(self.ass_perm())
+        #self.levi_datum = self.perm.levi_datum()
+
+    def rothe(self):
+        diagram = [(i,j) for i in range(self.dim[0]) for j in range(self.dim[1])]
+        removed = []
+
+        # strikeout things right and below ones
+        for one in self.ones:
+            removed.append(one)
+            for j in range(one[1]+1,self.dim[1]):
+                if (one[0],j) in self.minusones:
+                    break
+                removed.append((one[0],j))
+            for i in range(one[0]+1,self.dim[0]):
+                if (i,one[1]) in self.minusones:
+                    break
+                removed.append((i,one[1]))
+
+        diagram = [elt for elt in diagram if elt not in removed]
+        return diagram
+
+    def ess_set(self):
+        ess_set = []
+        
+        for box in self.diagram:
+            if (box[0]+1,box[1]) not in self.diagram and (box[0],box[1]+1) not in self.diagram:
+                ess_set.append(box)
+
+        return ess_set
+
+    def eff_reg(self):
+        reg = []
+        
+        for i in range(self.max_dim[0]):
+            for j in range(self.max_dim[1]):
+                for box in self.ess:
+                    if box[0]<=i and box[1]<=j:
+                        reg.append((i,j))
+                        break
+        
+        return reg
+
+    def ass_row_perm(self):
+        rows_ones = [[one for one in self.ones if one[0]==i] for i in range(self.dim[0])]
+        first_ones = [min([j for (i,j) in row]) for row in rows_ones]
+        perm = [i+1 for i in first_ones]
+        return perm
+
+    def ass_col_perm(self):
+        cols_ones = [[one for one in self.ones if one[1]==j] for j in range(self.dim[1])]
+        first_ones = [min([i for (i,j) in col]) for col in cols_ones]
+        perm = [i+1 for i in first_ones]
+        return perm
+
+    def levi_datum(self):
+        row_perm = self.ass_row_perm()
+        col_perm = self.ass_col_perm()
+
+        row_desc = [i+1 for i in range(len(row_perm)-1) if row_perm[i]>row_perm[i+1] and i+1<self.max_dim[0]]
+        col_desc = [j+1 for j in range(len(col_perm)-1) if col_perm[j]>col_perm[j+1] and j+1<self.max_dim[1]]
+
+        datum = ([0]+row_desc+[self.max_dim[0]],[0]+col_desc+[self.max_dim[1]])
+        return datum
+
 # Creates a permutation; initialize with the permutation as a list and optionally
 # an effective region, either input as [(a,b),(c,d),...] or as (maxRow,maxCol)
 class Perm():
@@ -1467,7 +1554,7 @@ class BIdeal():
             ret_val.append(sage_mon_to_mat(elt,self.PR.m,self.PR.n))
         return ret_val
 
-    def def_m2_vars(self,graded=False,ideal_name="I",ring_name="R"):
+    def def_m2_vars(self,graded=False,ideal_name="I",ring_name="R",def_ring=True):
         """Define the ideal in Macaulay2. After running this command, one can 
         run commands referencing the ideal "I" in Macaulay2.
 
@@ -1480,10 +1567,12 @@ class BIdeal():
         """
 
         if graded:
-            m2.macaulay2.set(ring_name,self.PR.graded_m2_str)
+            if def_ring:
+                m2.macaulay2.set(ring_name,self.PR.graded_m2_str)
             m2.macaulay2.set(ideal_name,self.m2_ideal_str)
         if not graded:
-            m2.macaulay2.set(ring_name,self.PR.ungraded_m2_str)
+            if def_ring:
+                m2.macaulay2.set(ring_name,self.PR.ungraded_m2_str)
             m2.macaulay2.set(ideal_name,self.m2_ideal_str)
 
     def graded_betti(self,maxlen=None):
@@ -1774,6 +1863,102 @@ def eff_msv(w):
     I = BIdeal(gens,R)
     return I
 
+def asm_ideal(A):
+    """Returns the ideal defining the alternating sign matrix variety 
+    corresponding to the alternating sign matrix A.
+
+    :param A: _description_
+    :type A: _type_
+    """
+
+    A = ASM(A)
+
+    omit_vars =[]
+    for i in range(A.max_dim[0]):
+        for j in range(A.max_dim[1]):
+            if (i,j) not in A.eff:
+                omit_vars.append((i+1,j+1))
+    
+    R = PolRing(A.max_dim[0],A.max_dim[1],omit_vars=omit_vars)
+
+    def fulton_generator_mats():
+        minors = []
+        for box in A.ess:
+            boxMat = R.Z[[i for i in range(box[0]+1)],[j for j in range(box[1]+1)]]
+            minors += [boxMat[rows,cols] for cols in Combinations(boxMat.ncols(),A.rank_mat[box[0],box[1]]+1) for rows in Combinations(boxMat.nrows(),A.rank_mat[box[0],box[1]]+1)]
+        return minors
+
+    def fulton_generators():
+        fultonMats = fulton_generator_mats()
+        retVal = []
+        for elt in fultonMats:
+            retVal.append(elt.det())
+        return retVal
+    
+    gens = fulton_generators()
+
+    I = BIdeal(gens,R)
+    return I 
+
+# shifted effective msv
+def shift_eff_msv(w):
+    """Creates the effective matrix Schubert ideal corresponding to w. 
+    The effective matrix Schubert ideal lives in the ring of r by c matrices,
+    where r is the largest row in which the Rothe diagram for w has a box and c
+    is the largest column in which the Rothe diagram for w has a box. The ideal is
+    generated by the Fulton generators, together with all variables outside the effective
+    region (i.e. all variables zij for which (i,j) is strictly southeast of any box in
+    the Rothe diagram for w).
+
+    :param w: permutation in one-line notation as a list of integers
+    :type w: list
+    :return: ideal defining the effective matrix Schubert variety for w
+    :rtype: BIdeal
+    """
+    if type(w) is list:
+        w = Perm(w)
+
+    ess_set = w.ess_set()
+    omit_vars =[]
+    for i in range(w.max_row+1):
+        for j in range(w.max_col+1):
+            in_reg = False
+            for box in ess_set:
+                if i <= box[0] and j <= box[1]:
+                    in_reg = True
+                    break
+            if not in_reg:
+                omit_vars.append((i+2,j+2))
+    
+    for i in range(w.max_row+2):
+        for j in range(w.max_col+2):
+            if (i==0 or j==0) and (i,j)!=(0,0):
+                omit_vars.append((i+1,j+1))
+
+    R = PolRing(w.max_row+2,w.max_col+2,omit_vars=omit_vars)
+
+    def fulton_generator_mats():
+        essSet = w.filled_ess_set()
+        minors = []
+        bigger_minors = []
+        for box in essSet:
+            boxMat = R.Z[[i+1 for i in range(box[0][0]+1)],[j+1 for j in range(box[0][1]+1)]]
+            minors += [boxMat[rows,cols] for cols in Combinations(boxMat.ncols(),box[1]+1) for rows in Combinations(boxMat.nrows(),box[1]+1)]
+            bigger_minors += [boxMat[rows,cols] for cols in Combinations(boxMat.ncols(),box[1]+2) for rows in Combinations(boxMat.nrows(),box[1]+2)]
+        return minors+bigger_minors
+
+    def fulton_generators():
+        fultonMats = fulton_generator_mats()
+        retVal = []
+        for elt in fultonMats:
+            retVal.append(R.Z[0,0]*elt.det())
+        return retVal
+    
+    gens = fulton_generators()
+
+    I = BIdeal(gens,R)
+    return I
+
 # matrix Richardson ideal
 def mrv(u,v):
     """Constructs the matrix Richardson ideal corresponding to input
@@ -1801,6 +1986,16 @@ def mrv(u,v):
     I = BIdeal(gens,R)
     return I
 
+def scalar_ext(R,local=False):
+    gens = []
+    for i in range(R.m):
+        for j in range(R.n):
+            if i==0 and j==0 and not local:
+                gens.append(R.Z[i,j]-1)
+            if (i==0 or j==0) and not (i,j)==(0,0):
+                gens.append(R.Z[i,j])
+    I = BIdeal(gens,R)
+    return I
 
 '''
 HELPER FUNCTIONS
@@ -1935,6 +2130,14 @@ def stabilize(perm,n):
     prepend = [i+1 for i in range(n)]
     newperm = prepend + [elt+n for elt in perm]
     return newperm
+
+# computes the nth stabilization of ASM
+def stabilize_ASM(A,n):
+    ret_val = np.zeros((n+A.shape[0],n+A.shape[1]),dtype=int)
+    for i in range(n):
+        ret_val[i,i] = 1
+    ret_val[n:,n:] = A
+    return ret_val
 
 def file_name(perm):
     permls = ''
