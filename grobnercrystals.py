@@ -10,6 +10,8 @@ import functools
 import os
 import pickle
 import json
+import faulthandler
+faulthandler.enable()
 
 # useful shorthands for Sage functions
 import sage.interfaces.macaulay2 as m2 # type: ignore
@@ -92,7 +94,7 @@ class ASM():
         for i in range(self.max_dim[0]):
             for j in range(self.max_dim[1]):
                 for box in self.ess:
-                    if box[0]<=i and box[1]<=j:
+                    if i<=box[0] and j<=box[1]:
                         reg.append((i,j))
                         break
         
@@ -111,13 +113,21 @@ class ASM():
         return perm
 
     def levi_datum(self):
-        row_perm = self.ass_row_perm()
-        col_perm = self.ass_col_perm()
+        #row_perm = self.ass_row_perm()
+        #col_perm = self.ass_col_perm()
 
-        row_desc = [i+1 for i in range(len(row_perm)-1) if row_perm[i]>row_perm[i+1] and i+1<self.max_dim[0]]
-        col_desc = [j+1 for j in range(len(col_perm)-1) if col_perm[j]>col_perm[j+1] and j+1<self.max_dim[1]]
+        #row_desc = [i+1 for i in range(len(row_perm)-1) if row_perm[i]>row_perm[i+1] and i+1<self.max_dim[0]]
+        #col_desc = [j+1 for j in range(len(col_perm)-1) if col_perm[j]>col_perm[j+1] and j+1<self.max_dim[1]]
 
-        datum = ([0]+row_desc+[self.max_dim[0]],[0]+col_desc+[self.max_dim[1]])
+        #datum = ([0]+row_desc+[self.max_dim[0]],[0]+col_desc+[self.max_dim[1]])
+
+        rows = [[elt for elt in self.ones if elt[0]==i] for i in range(self.dim[0])]
+        cols = [[elt for elt in self.ones if elt[1]==j] for j in range(self.dim[1])]
+
+        row_desc = [i+1 for i in range(self.dim[0]-1) if np.any([rows[i][j][1]>rows[i+1][k][1] for j in range(len(rows[i])) for k in range(len(rows[i+1]))])]
+        col_desc = [i+1 for i in range(self.dim[1]-1) if np.any([cols[i][j][0]>cols[i+1][k][0] for j in range(len(cols[i])) for k in range(len(cols[i+1]))])]
+
+        datum = ([0]+[elt for elt in row_desc if elt < self.max_dim[0]]+[self.max_dim[0]],[0]+[elt for elt in col_desc if elt < self.max_dim[1]]+[self.max_dim[1]])
         return datum
 
 # Creates a permutation; initialize with the permutation as a list and optionally
@@ -2318,3 +2328,35 @@ def stabilization_checks():
             ret_d[file_name(w)] = {'weak-stability-threshold':stab_threshold,'column-weak-stability-thresholds':cols_stab_threshold, 'strong-stability-threshold':strong_stab_threshold,'column-strong-stability-thresholds':cols_strong_stab_threshold,'oscillates':oscillates,'destabilizes':destabilizes,'max-Sn-table-computed':len(w)-1+len(betti_ls)}
     
     return ret_d
+
+def compute_asm_betti_data(n):
+    An = AlternatingSignMatrices(n)
+
+    for w in An:
+        if w.number_negative_ones()==0:
+            continue
+
+        A = ASM(w.to_matrix().numpy())
+        wstr = str(A.A.tolist()).replace(" ","")
+    
+        raw_file_name = 'raw-asm-betti-data/'+wstr+'.pickle'
+        html_file_name = 'asm-betti-data/'+wstr+'.html'
+    
+        exceptions = []
+    
+        try:
+            X = asm_ideal(A.A)
+            (I,J) = A.levi_datum()
+            betti = X.equivariant_betti(I=I,J=J)
+            betti_html = X.equivariant_betti_html(betti=betti)
+
+            with open(raw_file_name,'wb') as f:
+                pickle.dump(betti,f)
+                
+            with open(html_file_name,'w') as f:
+                f.write(betti_html)
+    
+        except:
+            exceptions.append(w)
+
+    print(exceptions)
