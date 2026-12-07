@@ -5,20 +5,26 @@ import pickle
 import os
 
 if __name__ == '__main__':
-    n = 6
+    n = 7
     batch_num = int(os.getenv("SLURM_ARRAY_TASK_ID"))
     An = AlternatingSignMatrices(n)
     An_chunks = list(it.batched(An,10))
     chunk = An_chunks[batch_num]
     
     for w in chunk:
+        w_mat = w.to_matrix().numpy()
+
         if w.number_negative_ones()==0:
             continue
         
-        if w.to_matrix().numpy()[n-1,n-1]==1:
+        if w_mat[n-1,n-1]==1:
             continue
 
-        A = ASM(w.to_matrix().numpy())
+        # only want to check stabilizations for now
+        if w_mat[0,0] != 1 and not all([w_mat[0,i]==w_mat[i,0] and w_mat[0,i]==0 for i in range(1,n)]):
+            continue
+
+        A = ASM(w_mat)
         wstr = str(A.A.tolist()).replace(" ","")
     
         raw_file_name = 'raw-asm-betti-data/'+wstr+'.pickle'
