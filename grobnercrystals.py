@@ -2360,3 +2360,63 @@ def compute_asm_betti_data(n):
             exceptions.append(w)
 
     print(exceptions)
+
+def asm_sphericality_data(n):
+    An = AlternatingSignMatrices(n)
+    exceptions = []
+    spherical = []
+    non_spherical = []
+    
+    for w in An:
+        if w.number_negative_ones()==0:
+            continue
+
+        A = ASM(w.to_matrix().numpy())
+
+        try:
+            X = asm_ideal(A.A)
+            (I,J) = A.levi_datum()
+            hilb = X.hilb_exp(9)
+            expansion = hilb.expand(x='s',y='s',I=I,J=J,returnDict=True)
+
+            if any(v>1 for v in expansion.values()):
+                non_spherical.append(A.A)
+            else:
+                spherical.append(A.A)
+
+        except:
+            exceptions.append(w)
+
+    return spherical,non_spherical,exceptions
+        
+def compute_stabilize_ASM(A,n):
+    cur_A = A
+    exceptions = []
+
+    for i in range(n):
+        A_asm = ASM(cur_A.to_matrix().numpy())
+        wstr = str(A_asm.A.tolist()).replace(" ","")
+            
+        raw_file_name = 'raw-asm-betti-data/'+wstr+'.pickle'
+        html_file_name = 'asm-betti-data/'+wstr+'.html'
+        try:
+            X = asm_ideal(cur_A.A)
+            (I,J) = A_asm.levi_datum()
+            betti = X.equivariant_betti(I=I,J=J)
+            betti_html = X.equivariant_betti_html(betti=betti)
+
+            with open(raw_file_name,'wb') as f:
+                pickle.dump(betti,f)
+                
+            with open(html_file_name,'w') as f:
+                f.write(betti_html)
+    
+        except:
+            exceptions.append(A)
+
+        new_A = np.zeros((A.shape[0]+1,A.shape[1]+1),dtype=int)
+        new_A[0,0] = 1
+        new_A[1:,1:] = cur_A
+        cur_A = new_A
+
+    print(exceptions)
